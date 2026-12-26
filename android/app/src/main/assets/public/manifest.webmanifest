@@ -1,8 +1,8 @@
 {
   "name": "SovereignAgent",
   "short_name": "Sovereign",
-  "description": "Self-hosted personal agentic AI with full local tools",
-  "start_url": "/",
+  "description": "Self-hosted & standalone personal agentic AI",
+  "start_url": "./",
   "display": "standalone",
   "background_color": "#111315",
   "theme_color": "#059669"

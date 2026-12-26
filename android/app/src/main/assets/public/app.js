@@ -5,6 +5,7 @@
       : `client-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     syncSource: null,
     syncConnectedOnce: false,
+    browserStandalone: false,
     config: null,
     health: null,
     sessions: [],
@@ -120,6 +121,9 @@
   /* -------------------- API Helpers -------------------- */
 
   async function api(path, opts = {}) {
+    if (state.browserStandalone && window.SovereignBrowserEngine) {
+      return window.SovereignBrowserEngine.request(path, opts);
+    }
     const headers = { ...(opts.headers || {}) };
     if (opts.body !== undefined && !headers['Content-Type']) {
       headers['Content-Type'] = 'application/json';
@@ -699,6 +703,17 @@
     setRunningUI(true, `Connecting to ${providerId} (${model})…`);
 
     try {
+      if (state.browserStandalone && window.SovereignBrowserEngine) {
+        await window.SovereignBrowserEngine.runChat({
+          sessionId: state.currentSessionId,
+          message: trimmed,
+          providerId,
+          modelOverride: model,
+          onEvent: (ev, payload) => handleStreamEvent(ev, payload)
+        });
+        return;
+      }
+
       const res = await fetch(`/api/sessions/${encodeURIComponent(state.currentSessionId)}/chat`, {
         method: 'POST',
         headers: {
@@ -1387,6 +1402,13 @@
   }
 
   function connectSyncStream() {
+    if (state.browserStandalone) {
+      if (els.syncStatusPill) {
+        els.syncStatusPill.className = 'status-tag is-online';
+        els.syncStatusPill.textContent = 'Browser Standalone';
+      }
+      return;
+    }
     if (state.syncSource) {
       try {
         state.syncSource.close();
@@ -1523,10 +1545,30 @@
 
   async function bootstrap() {
     try {
-      const authRes = await fetch('/api/auth/status').then((r) => r.json());
-      if (authRes.pinRequired && !authRes.authenticated) {
-        openPinDialog();
-        return;
+      let backendAvailable = false;
+      const isStaticHost =
+        window.location.protocol === 'file:' ||
+        window.location.hostname.endsWith('.github.io');
+
+      if (!isStaticHost) {
+        try {
+          const probe = await fetch('/api/auth/status');
+          const ct = probe.headers.get('content-type') || '';
+          if (probe.ok && ct.includes('application/json')) {
+            const authRes = await probe.json();
+            backendAvailable = true;
+            if (authRes.pinRequired && !authRes.authenticated) {
+              openPinDialog();
+              return;
+            }
+          }
+        } catch {
+          backendAvailable = false;
+        }
+      }
+
+      if (!backendAvailable && window.SovereignBrowserEngine) {
+        state.browserStandalone = true;
       }
 
       const [config, health] = await Promise.all([api('/api/config'), api('/api/health')]);
