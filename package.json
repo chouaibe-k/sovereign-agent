@@ -1,0 +1,16 @@
+{
+  "name": "sovereign-agent",
+  "version": "1.0.0",
+  "description": "Self-hosted, vendor-independent personal agentic AI with full local shell, file, and coding tools, hybrid Ollama + OpenAI-compatible backends, and a responsive web dashboard.",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "start:lan": "node server.js --host 0.0.0.0",
+    "test": "node test/agent.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

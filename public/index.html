@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>SovereignAgent — Self-Hosted Autonomous AI</title>
+  <meta name="description" content="Private, vendor-independent personal agentic AI running locally on your own machine with Ollama and OpenAI-compatible backends.">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      const saved = localStorage.getItem('color-scheme');
+      if (saved === 'light' || saved === 'dark') {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch {}
+  </script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23059669'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='sans-serif' font-weight='700' font-size='18' fill='white'%3ES%3C/text%3E%3C/svg%3E">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile backdrop for sidebar -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
+
+    <!-- Navigation Sidebar -->
+    <aside id="sidebar" class="sidebar" aria-label="Sessions and Controls">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">S</span>
+          <div class="brand-text">
+            <h1>SovereignAgent</h1>
+            <span id="host-badge" class="brand-sub">Local Runtime</span>
+          </div>
+        </div>
+        <button type="button" id="sidebar-close-btn" class="icon-btn mobile-only" aria-label="Close sidebar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="sidebar-actions">
+        <button type="button" id="new-session-btn" class="btn btn-primary btn-full">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <span>New Session</span>
+        </button>
+      </div>
+
+      <div class="sidebar-section-label">Conversations</div>
+      <nav id="session-list" class="session-list" aria-label="Chat sessions"></nav>
+
+      <div class="sidebar-footer">
+        <button type="button" id="open-rules-btn" class="nav-tool-btn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span>System Rules &amp; Memory</span>
+        </button>
+        <button type="button" id="open-settings-btn" class="nav-tool-btn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Providers, Ollama &amp; Settings</span>
+        </button>
+        <div class="sidebar-meta">
+          <span id="ollama-status-pill" class="status-tag">Checking Ollama…</span>
+          <a id="update-pill" class="version-tag" href="https://github.com/chouaibe-k/sovereign-agent" target="_blank" rel="noopener noreferrer">v1.0.0</a>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="sidebar-open-btn" class="icon-btn mobile-only" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+
+          <div class="model-controls">
+            <label for="provider-select" class="visually-hidden">Provider</label>
+            <select id="provider-select" class="compact-select" title="Select AI Provider"></select>
+
+            <label for="model-input" class="visually-hidden">Model</label>
+            <div class="model-combo">
+              <input id="model-input" class="compact-input" list="model-datalist" placeholder="Model ID (e.g. qwen2.5-coder:7b)" autocomplete="off">
+              <datalist id="model-datalist"></datalist>
+              <button type="button" id="refresh-models-btn" class="icon-btn-sm" title="Fetch models from provider" aria-label="Refresh models">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <button type="button" id="workspace-pill" class="meta-pill" title="Active working directory (click to change)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <span id="workspace-pill-text">Workspace</span>
+          </button>
+
+          <button type="button" id="mode-pill" class="meta-pill mode-auto" title="Execution policy (click to cycle)">
+            <span id="mode-pill-text">Auto</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Streaming Chat Timeline -->
+      <section id="timeline" class="timeline" aria-live="polite" aria-label="Agent conversation">
+        <div id="empty-state" class="empty-state">
+          <div class="empty-card">
+            <h2>Your machine. Your models. Your rules.</h2>
+            <p>
+              SovereignAgent runs locally on your PC with full shell, file, and coding tools—powered by local open-weight models via Ollama or any OpenAI-compatible API you choose.
+            </p>
+            <div class="quick-prompts">
+              <button type="button" class="quick-prompt" data-prompt="Inspect my current workspace directory, summarize the projects here, and tell me what tools are installed on this machine (git, node, python, ollama).">
+                <strong>Inspect Workspace &amp; System</strong>
+                <span>List files and check local dev toolchain</span>
+              </button>
+              <button type="button" class="quick-prompt" data-prompt="Write a PowerShell script in the current workspace that monitors CPU, RAM, and disk usage and logs a clean report, then run it to test.">
+                <strong>Build &amp; Run a Script</strong>
+                <span>Create, execute, and verify locally</span>
+              </button>
+              <button type="button" class="quick-prompt" data-prompt="Search the workspace for TODO or FIXME comments and give me a prioritized action list.">
+                <strong>Audit Codebase</strong>
+                <span>Search across files and summarize findings</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Status Bar (active step / streaming indicator) -->
+      <div id="run-status-bar" class="run-status-bar" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <span id="run-status-text">Agent is working…</span>
+        <button type="button" id="stop-run-btn" class="btn btn-danger btn-xs">Stop</button>
+      </div>
+
+      <!-- Composer -->
+      <form id="composer-form" class="composer">
+        <label for="composer-input" class="visually-hidden">Instruction for SovereignAgent</label>
+        <div class="composer-box">
+          <textarea
+            id="composer-input"
+            rows="1"
+            placeholder="Tell your agent what to build, run, inspect, or automate… (Enter to send, Shift+Enter for newline)"
+          ></textarea>
+          <button type="submit" id="send-btn" class="btn btn-primary send-btn" aria-label="Send message">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            <span>Send</span>
+          </button>
+        </div>
+      </form>
+    </main>
+  </div>
+
+  <!-- Settings & Providers Modal -->
+  <dialog id="settings-dialog" class="modal" closedby="any" aria-labelledby="settings-title">
+    <div class="modal-header">
+      <h2 id="settings-title">Providers, Ollama &amp; Settings</h2>
+      <button type="button" class="icon-btn" data-close-dialog="settings-dialog" aria-label="Close settings">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="modal-tabs" role="tablist">
+      <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="tab-providers">Providers &amp; Keys</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="tab-ollama">Ollama Local</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="tab-execution">Execution &amp; UI</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="tab-network">Phone &amp; LAN</button>
+    </div>
+
+    <div class="modal-body">
+      <!-- Providers Tab -->
+      <section id="tab-providers" class="tab-panel is-active">
+        <p class="panel-hint">All keys stay strictly on your own disk in <code>data/config.json</code>. Configure any local or third-party OpenAI-compatible API.</p>
+        <div id="providers-editor-list" class="providers-list"></div>
+      </section>
+
+      <!-- Ollama Tab -->
+      <section id="tab-ollama" class="tab-panel" hidden>
+        <div class="ollama-header-row">
+          <div>
+            <h3>Local Open-Weight Models (Ollama)</h3>
+            <p class="panel-hint">Run models 100% locally with zero cloud restrictions or API fees.</p>
+          </div>
+          <button type="button" id="ollama-refresh-btn" class="btn btn-secondary btn-sm">Refresh</button>
+        </div>
+
+        <div id="ollama-installed-list" class="ollama-list"></div>
+
+        <div class="form-card">
+          <h4>Pull a New Model into Ollama</h4>
+          <div class="inline-row">
+            <label for="ollama-pull-input" class="visually-hidden">Ollama model tag</label>
+            <input id="ollama-pull-input" class="field-input" placeholder="e.g. qwen2.5-coder:7b, qwen3:8b, llama3.1:8b, deepseek-r1:8b">
+            <button type="button" id="ollama-pull-btn" class="btn btn-primary">Pull Model</button>
+          </div>
+          <div class="preset-chips">
+            <button type="button" class="chip" data-pull="qwen2.5-coder:7b">qwen2.5-coder:7b</button>
+            <button type="button" class="chip" data-pull="qwen3:8b">qwen3:8b</button>
+            <button type="button" class="chip" data-pull="llama3.1:8b">llama3.1:8b</button>
+            <button type="button" class="chip" data-pull="deepseek-r1:8b">deepseek-r1:8b</button>
+            <button type="button" class="chip" data-pull="mistral:7b">mistral:7b</button>
+          </div>
+          <div id="ollama-pull-progress" class="pull-progress" hidden>
+            <div class="pull-progress-bar"><div id="ollama-pull-fill" class="pull-progress-fill"></div></div>
+            <span id="ollama-pull-text" class="pull-progress-text">Starting…</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Execution & UI Tab -->
+      <section id="tab-execution" class="tab-panel" hidden>
+        <div class="form-grid">
+          <div class="field-group">
+            <label for="cfg-workspace">Default Workspace Directory</label>
+            <input id="cfg-workspace" class="field-input mono" type="text" placeholder="C:\Users\YourName\Projects">
+          </div>
+
+          <div class="field-group">
+            <label for="cfg-execution-mode">Execution Policy</label>
+            <select id="cfg-execution-mode" class="field-input">
+              <option value="auto">Autonomous (run all tools automatically)</option>
+              <option value="confirm_write">Confirm Shell Commands &amp; File Writes</option>
+              <option value="confirm_all">Confirm Every Tool Call</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label for="cfg-shell">Shell Runtime</label>
+            <select id="cfg-shell" class="field-input">
+              <option value="auto">Auto (PowerShell on Windows, Bash on Linux/macOS)</option>
+              <option value="powershell">PowerShell</option>
+              <option value="cmd">Command Prompt (cmd.exe)</option>
+              <option value="bash">Bash (Git Bash / WSL / Linux)</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label for="cfg-tool-mode">Tool-Calling Protocol</label>
+            <select id="cfg-tool-mode" class="field-input">
+              <option value="auto">Auto (Native API + XML fallback for local models)</option>
+              <option value="native">Native OpenAI Tools API only</option>
+              <option value="prompt">XML &lt;tool_call&gt; Prompt Mode (works with any model)</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label for="cfg-max-steps">Max Autonomous Steps per Turn</label>
+            <input id="cfg-max-steps" class="field-input" type="number" min="1" max="100">
+          </div>
+
+          <div class="field-group">
+            <label for="cfg-temperature">Temperature (0.0 – 2.0)</label>
+            <input id="cfg-temperature" class="field-input" type="number" step="0.05" min="0" max="2">
+          </div>
+
+          <div class="field-group">
+            <label for="cfg-timeout">Shell Command Timeout (seconds)</label>
+            <input id="cfg-timeout" class="field-input" type="number" min="5" max="600">
+          </div>
+
+          <div class="field-group">
+            <label for="cfg-theme">Appearance Theme</label>
+            <select id="cfg-theme" class="field-input">
+              <option value="system">System (follow OS)</option>
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
+            </select>
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="cfg-allow-outside" type="checkbox">
+          <span>Allow full filesystem access outside the default workspace directory</span>
+        </label>
+      </section>
+
+      <!-- Phone & LAN Tab -->
+      <section id="tab-network" class="tab-panel" hidden>
+        <p class="panel-hint">
+          Open this dashboard from your phone on the same Wi-Fi (or over Tailscale) by binding to <code>0.0.0.0</code> and setting an Access PIN.
+        </p>
+
+        <div class="form-grid">
+          <div class="field-group">
+            <label for="cfg-bind-host">Bind Host (applies on next restart)</label>
+            <select id="cfg-bind-host" class="field-input">
+              <option value="127.0.0.1">127.0.0.1 (This PC only)</option>
+              <option value="0.0.0.0">0.0.0.0 (Allow phone / LAN / Tailscale)</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="cfg-port">Port (applies on next restart)</label>
+            <input id="cfg-port" class="field-input" type="number" min="1024" max="65535">
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="cfg-pin">Access PIN / Password (leave blank for no lock)</label>
+          <input id="cfg-pin" class="field-input" type="password" autocomplete="new-password" placeholder="Recommended when exposed to Wi-Fi / LAN">
+        </div>
+
+        <div class="form-card">
+          <h4>Detected Network URLs</h4>
+          <div id="lan-urls-list" class="lan-urls"></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="modal-footer">
+      <span id="settings-save-status" class="save-status"></span>
+      <div class="modal-footer-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog="settings-dialog">Cancel</button>
+        <button type="button" id="save-settings-btn" class="btn btn-primary">Save Settings</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- System Rules & Persistent Memory Modal -->
+  <dialog id="rules-dialog" class="modal" closedby="any" aria-labelledby="rules-title">
+    <div class="modal-header">
+      <h2 id="rules-title">Your System Rules &amp; Persistent Memory</h2>
+      <button type="button" class="icon-btn" data-close-dialog="rules-dialog" aria-label="Close rules editor">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="modal-tabs" role="tablist">
+      <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-rules-tab="rules-pane">System Rules (system-prompt.md)</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-rules-tab="memory-pane">Persistent Memory (memory.md)</button>
+    </div>
+
+    <div class="modal-body">
+      <section id="rules-pane" class="tab-panel is-active">
+        <p class="panel-hint">This exact text is injected as the system prompt on every turn. No hidden platform rules—you control 100% of it.</p>
+        <label for="system-prompt-editor" class="visually-hidden">System Rules Markdown</label>
+        <textarea id="system-prompt-editor" class="code-editor" rows="16"></textarea>
+      </section>
+      <section id="memory-pane" class="tab-panel" hidden>
+        <p class="panel-hint">Durable facts, paths, and preferences remembered across every conversation. Both you and the agent can edit it.</p>
+        <label for="memory-editor" class="visually-hidden">Persistent Memory Markdown</label>
+        <textarea id="memory-editor" class="code-editor" rows="16"></textarea>
+      </section>
+    </div>
+
+    <div class="modal-footer">
+      <span id="rules-save-status" class="save-status"></span>
+      <div class="modal-footer-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog="rules-dialog">Close</button>
+        <button type="button" id="save-rules-btn" class="btn btn-primary">Save Rules &amp; Memory</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- PIN Unlock Modal -->
+  <dialog id="pin-dialog" class="modal modal-sm" aria-labelledby="pin-title">
+    <form id="pin-form">
+      <div class="modal-header">
+        <h2 id="pin-title">Unlock SovereignAgent</h2>
+      </div>
+      <div class="modal-body">
+        <p class="panel-hint">Enter your local Access PIN to control this agent.</p>
+        <div class="field-group">
+          <label for="pin-input">Access PIN</label>
+          <input id="pin-input" class="field-input" type="password" required autocomplete="current-password">
+        </div>
+        <p id="pin-error" class="error-text" hidden></p>
+      </div>
+      <div class="modal-footer">
+        <button type="submit" class="btn btn-primary btn-full">Unlock</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

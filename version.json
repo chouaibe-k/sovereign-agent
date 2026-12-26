@@ -1,0 +1,5 @@
+{
+  "versionCode": 1,
+  "versionName": "1.0.0",
+  "releaseNotes": "Initial release of SovereignAgent: hybrid Ollama + OpenAI-compatible agentic loop, full local shell/file/coding tools, custom system rules, persistent memory, and laptop/mobile web dashboard."
+}
