@@ -11,7 +11,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo [SovereignAgent] Starting on http://127.0.0.1:4321 ...
+echo [SovereignAgent] Starting PC server with Instant Phone Sync enabled (0.0.0.0:4321)...
 start "" cmd /c "timeout /t 2 /nobreak >nul && start http://127.0.0.1:4321"
-node server.js %*
+node server.js --lan %*
 pause

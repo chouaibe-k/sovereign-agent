@@ -292,7 +292,97 @@ async function runTests() {
     assert.equal(approvalsSeen, 2);
     assert.equal(deniedResultSeen, true);
 
-    console.log('ALL SOVEREIGN AGENT TESTS PASSED! (8/8 suites)');
+    // 9. Test simultaneous multi-device live sync (/api/sync/events)
+    await fetch(`${baseUrl}/api/config`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ executionMode: 'auto' })
+    });
+
+    const syncController = new AbortController();
+    const syncRes = await fetch(`${baseUrl}/api/sync/events?clientId=phone-device-1`, {
+      signal: syncController.signal
+    });
+    assert.equal(syncRes.status, 200);
+
+    const receivedSyncEvents = [];
+    const syncReader = syncRes.body.getReader();
+    const syncDecoder = new TextDecoder();
+    let syncBuf = '';
+
+    const pumpSync = (async () => {
+      try {
+        while (true) {
+          const { done, value } = await syncReader.read();
+          if (done) break;
+          syncBuf += syncDecoder.decode(value, { stream: true });
+          const blocks = syncBuf.split('\n\n');
+          syncBuf = blocks.pop() || '';
+          for (const b of blocks) {
+            const parsed = parseSseFrames(`${b}\n\n`)[0];
+            if (parsed) receivedSyncEvents.push(parsed);
+          }
+        }
+      } catch {
+        // Expected on abort
+      }
+    })();
+
+    // Give sync stream a moment to register
+    await new Promise((r) => setTimeout(r, 120));
+
+    // Mutate rules + create session + run chat from PC client
+    await fetch(`${baseUrl}/api/system-prompt`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: 'Synced rules across PC and Android!' })
+    });
+
+    const syncedSession = await fetch(`${baseUrl}/api/sessions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Synced Chat' })
+    }).then((r) => r.json());
+
+    const pcChatRes = await fetch(`${baseUrl}/api/sessions/${syncedSession.id}/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Sync-Client-Id': 'pc-browser-1'
+      },
+      body: JSON.stringify({ message: 'Hello from PC!' })
+    });
+    assert.equal(pcChatRes.status, 200);
+    await pcChatRes.text();
+
+    await new Promise((r) => setTimeout(r, 120));
+    syncController.abort();
+    await pumpSync;
+
+    assert.ok(receivedSyncEvents.some((e) => e.event === 'sync_hello'));
+    assert.ok(
+      receivedSyncEvents.some(
+        (e) => e.event === 'rules_updated' && e.data.content.includes('Synced rules across PC and Android!')
+      )
+    );
+    assert.ok(receivedSyncEvents.some((e) => e.event === 'sessions_changed' && e.data.action === 'created'));
+    assert.ok(
+      receivedSyncEvents.some(
+        (e) => e.event === 'agent_event' && e.data.event === 'user_message' && e.data.data.content === 'Hello from PC!'
+      )
+    );
+    assert.ok(
+      receivedSyncEvents.some(
+        (e) => e.event === 'agent_event' && e.data.event === 'tool_result' && e.data.data.name === 'run_shell'
+      )
+    );
+    assert.ok(
+      receivedSyncEvents.some(
+        (e) => e.event === 'agent_event' && e.data.event === 'run_complete'
+      )
+    );
+
+    console.log('ALL SOVEREIGN AGENT TESTS PASSED! (9/9 suites)');
   } finally {
     await close(appServer);
     await close(mockLlm);

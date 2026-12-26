@@ -1,5 +1,10 @@
 (() => {
   const state = {
+    clientId: (typeof crypto !== 'undefined' && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : `client-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    syncSource: null,
+    syncConnectedOnce: false,
     config: null,
     health: null,
     sessions: [],
@@ -20,6 +25,7 @@
     sessionList: document.getElementById('session-list'),
     openRulesBtn: document.getElementById('open-rules-btn'),
     openSettingsBtn: document.getElementById('open-settings-btn'),
+    syncStatusPill: document.getElementById('sync-status-pill'),
     ollamaStatusPill: document.getElementById('ollama-status-pill'),
     updatePill: document.getElementById('update-pill'),
 
@@ -695,7 +701,10 @@
     try {
       const res = await fetch(`/api/sessions/${encodeURIComponent(state.currentSessionId)}/chat`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Sync-Client-Id': state.clientId
+        },
         body: JSON.stringify({
           message: trimmed,
           provider: providerId,
@@ -823,6 +832,7 @@
 
         const bar = document.createElement('div');
         bar.className = 'approval-bar';
+        bar.dataset.approvalId = data.approvalId;
         const label = document.createElement('span');
         label.textContent = `Allow ${data.name}?`;
         const actions = document.createElement('div');
@@ -1362,6 +1372,129 @@
     }
   });
 
+  /* -------------------- Real-Time Multi-Device Sync -------------------- */
+
+  function updateSyncPill(online, count = 1) {
+    if (!els.syncStatusPill) return;
+    if (online) {
+      els.syncStatusPill.className = 'status-tag is-online';
+      els.syncStatusPill.textContent =
+        count > 1 ? `Live Sync (${count} devices)` : 'Live Sync ready';
+    } else {
+      els.syncStatusPill.className = 'status-tag';
+      els.syncStatusPill.textContent = 'Reconnecting sync…';
+    }
+  }
+
+  function connectSyncStream() {
+    if (state.syncSource) {
+      try {
+        state.syncSource.close();
+      } catch {}
+    }
+
+    const src = new EventSource(`/api/sync/events?clientId=${encodeURIComponent(state.clientId)}`);
+    state.syncSource = src;
+
+    src.addEventListener('sync_hello', async (ev) => {
+      const data = JSON.parse(ev.data || '{}');
+      updateSyncPill(true, data.count || 1);
+      if (state.syncConnectedOnce && state.currentSessionId && !state.running) {
+        // Resync active conversation & list after a mobile sleep/network reconnect
+        await refreshSessions().catch(() => {});
+        await selectSession(state.currentSessionId).catch(() => {});
+      }
+      state.syncConnectedOnce = true;
+    });
+
+    src.addEventListener('sync_clients', (ev) => {
+      const data = JSON.parse(ev.data || '{}');
+      updateSyncPill(true, data.count || 1);
+    });
+
+    src.addEventListener('config_updated', (ev) => {
+      const cfg = JSON.parse(ev.data || '{}');
+      if (!cfg || !cfg.providers) return;
+      state.config = cfg;
+      populateProviderSelect();
+      updateModePill(cfg.executionMode);
+      updateWorkspacePill(state.currentSession?.workspaceDir || cfg.workspaceDir);
+    });
+
+    src.addEventListener('rules_updated', (ev) => {
+      const data = JSON.parse(ev.data || '{}');
+      if (els.rulesDialog.open && document.activeElement !== els.systemPromptEditor) {
+        els.systemPromptEditor.value = data.content || '';
+      }
+    });
+
+    src.addEventListener('memory_updated', (ev) => {
+      const data = JSON.parse(ev.data || '{}');
+      if (els.rulesDialog.open && document.activeElement !== els.memoryEditor) {
+        els.memoryEditor.value = data.content || '';
+      }
+    });
+
+    src.addEventListener('ollama_updated', () => {
+      fetchModelsForProvider('ollama');
+      if (els.settingsDialog.open) refreshOllamaPanel();
+    });
+
+    src.addEventListener('sessions_changed', async (ev) => {
+      const data = JSON.parse(ev.data || '{}');
+      await refreshSessions().catch(() => {});
+      if (data.action === 'deleted' && data.sessionId === state.currentSessionId) {
+        if (state.sessions.length > 0) {
+          await selectSession(state.sessions[0].id).catch(() => {});
+        } else {
+          await createNewSession().catch(() => {});
+        }
+      } else if (data.action === 'updated' && data.sessionId === state.currentSessionId && data.session?.workspaceDir) {
+        if (state.currentSession) state.currentSession.workspaceDir = data.session.workspaceDir;
+        updateWorkspacePill(data.session.workspaceDir);
+      }
+    });
+
+    src.addEventListener('approval_resolved', (ev) => {
+      const data = JSON.parse(ev.data || '{}');
+      if (!data.approvalId) return;
+      const bar = document.querySelector(`.approval-bar[data-approval-id="${CSS.escape(data.approvalId)}"]`);
+      if (bar) bar.remove();
+    });
+
+    src.addEventListener('agent_event', (ev) => {
+      const payload = JSON.parse(ev.data || '{}');
+      if (!payload || payload.sessionId !== state.currentSessionId) {
+        if (payload?.event === 'run_start' || payload?.event === 'run_complete') {
+          refreshSessions().catch(() => {});
+        }
+        return;
+      }
+
+      if (payload.event === 'user_message') {
+        state.streamNodes.clear();
+        appendUserBubble(payload.data?.content || '');
+        setRunningUI(true, 'Synced run started from another device…');
+        return;
+      }
+
+      if (payload.event === 'run_start') {
+        setRunningUI(true, `${payload.data?.providerName || 'Agent'} (${payload.data?.model || ''}) — starting…`);
+      }
+
+      handleStreamEvent(payload.event, payload.data || {});
+
+      if (payload.event === 'run_complete' || payload.event === 'run_aborted' || payload.event === 'error') {
+        setRunningUI(false);
+        refreshSessions().catch(() => {});
+      }
+    });
+
+    src.onerror = () => {
+      updateSyncPill(false);
+    };
+  }
+
   /* -------------------- Bootstrap -------------------- */
 
   async function checkUpdates() {
@@ -1404,6 +1537,7 @@
         await createNewSession();
       }
 
+      connectSyncStream();
       fetchModelsForProvider(els.providerSelect.value);
       checkUpdates();
     } catch (err) {

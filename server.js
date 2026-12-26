@@ -25,6 +25,7 @@ const {
   deleteSession
 } = require('./src/sessions');
 const { runAgentTurn, stopSessionRun, resolveApproval } = require('./src/agent');
+const sync = require('./src/sync');
 
 const PUBLIC_DIR = path.join(APP_ROOT, 'public');
 
@@ -268,21 +269,31 @@ function createAppServer(options = {}) {
         return;
       }
 
-      // Enforce PIN if configured
-      if (!isAuthorized(req, config)) {
-        sendJson(res, 401, { error: 'Authentication required', pinRequired: true });
-        return;
-      }
-
-      // Health & system diagnostics
+      // Discovery / health endpoint (returns minimal info if PIN-locked so Android Wi-Fi scanner finds your PC)
       if (pathname === '/api/health' && method === 'GET') {
-        const ollamaProvider = getProvider(config, 'ollama');
-        const ollama = await listOllamaModels(ollamaProvider?.nativeUrl || 'http://127.0.0.1:11434');
+        const pinRequired = Boolean(String(config.accessPin || '').trim());
+        const authed = isAuthorized(req, config);
         const addr = server.address();
         const activePort = typeof addr === 'object' && addr ? addr.port : config.port;
         const activeHost = options.host || config.bindHost || '127.0.0.1';
+        if (!authed) {
+          sendJson(res, 200, {
+            ok: true,
+            app: 'SovereignAgent',
+            version: versionMeta.versionName || pkg.version,
+            hostname: os.hostname(),
+            platform: process.platform,
+            port: activePort,
+            pinRequired,
+            connectedDevices: sync.getClientCount()
+          });
+          return;
+        }
+        const ollamaProvider = getProvider(config, 'ollama');
+        const ollama = await listOllamaModels(ollamaProvider?.nativeUrl || 'http://127.0.0.1:11434');
         sendJson(res, 200, {
           ok: true,
+          app: 'SovereignAgent',
           version: versionMeta.versionName || pkg.version,
           platform: process.platform,
           arch: process.arch,
@@ -291,10 +302,25 @@ function createAppServer(options = {}) {
           nodeVersion: process.version,
           bindHost: activeHost,
           port: activePort,
+          pinRequired,
           lanIps: getLanAddresses(),
+          connectedDevices: sync.getClientCount(),
           ollamaReachable: ollama.reachable,
           ollamaModelCount: ollama.models.length
         });
+        return;
+      }
+
+      // Enforce PIN if configured
+      if (!isAuthorized(req, config)) {
+        sendJson(res, 401, { error: 'Authentication required', pinRequired: true });
+        return;
+      }
+
+      // Real-time multi-device sync SSE stream (PC + Android live simultaneous sync)
+      if (pathname === '/api/sync/events' && method === 'GET') {
+        const clientId = urlObj.searchParams.get('clientId') || '';
+        sync.registerClient(res, clientId);
         return;
       }
 
@@ -313,6 +339,7 @@ function createAppServer(options = {}) {
       if (pathname === '/api/config' && method === 'PUT') {
         const body = await readJsonBody(req);
         const updated = saveConfig(body);
+        sync.broadcast('config_updated', updated);
         sendJson(res, 200, updated);
         return;
       }
@@ -325,8 +352,9 @@ function createAppServer(options = {}) {
 
       if (pathname === '/api/system-prompt' && method === 'PUT') {
         const body = await readJsonBody(req);
-        saveSystemPrompt(body.content ?? '');
-        sendJson(res, 200, { ok: true, content: loadSystemPrompt() });
+        const content = saveSystemPrompt(body.content ?? '');
+        sync.broadcast('rules_updated', { content });
+        sendJson(res, 200, { ok: true, content });
         return;
       }
 
@@ -338,8 +366,9 @@ function createAppServer(options = {}) {
 
       if (pathname === '/api/memory' && method === 'PUT') {
         const body = await readJsonBody(req);
-        saveMemory(body.content ?? '');
-        sendJson(res, 200, { ok: true, content: loadMemory() });
+        const content = saveMemory(body.content ?? '');
+        sync.broadcast('memory_updated', { content });
+        sendJson(res, 200, { ok: true, content });
         return;
       }
 
@@ -379,6 +408,7 @@ function createAppServer(options = {}) {
             controller.signal
           );
           emit('done', { ok: true, model: modelName });
+          sync.broadcast('ollama_updated', { model: modelName });
         } catch (err) {
           emit('error', { message: err.message });
         } finally {
@@ -401,6 +431,7 @@ function createAppServer(options = {}) {
           model: body.model || config.activeModel,
           workspaceDir: body.workspaceDir || config.workspaceDir
         });
+        sync.broadcast('sessions_changed', { action: 'created', sessionId: session.id, session });
         sendJson(res, 201, session);
         return;
       }
@@ -418,18 +449,22 @@ function createAppServer(options = {}) {
           const body = await readJsonBody(req);
           const updated = updateSessionMeta(sessionId, body);
           if (!updated) return sendJson(res, 404, { error: 'Session not found' });
+          sync.broadcast('sessions_changed', { action: 'updated', sessionId, session: updated });
           sendJson(res, 200, updated);
           return;
         }
         if (method === 'DELETE') {
           stopSessionRun(sessionId);
           const deleted = deleteSession(sessionId);
+          if (deleted) {
+            sync.broadcast('sessions_changed', { action: 'deleted', sessionId });
+          }
           sendJson(res, deleted ? 200 : 404, { ok: deleted });
           return;
         }
       }
 
-      // Chat stream endpoint
+      // Chat stream endpoint (simultaneously broadcasts every event to all connected PC & Android clients)
       const chatMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/chat$/);
       if (chatMatch && method === 'POST') {
         const sessionId = decodeURIComponent(chatMatch[1]);
@@ -444,12 +479,29 @@ function createAppServer(options = {}) {
           return;
         }
 
-        const emit = startSse(res);
+        const originClientId = String(req.headers['x-sync-client-id'] || '').trim();
+        const directEmit = startSse(res);
         res.on('close', () => {
           if (!res.writableEnded) {
             stopSessionRun(sessionId);
           }
         });
+
+        // Notify all other connected devices immediately of the user prompt
+        sync.broadcast(
+          'agent_event',
+          { sessionId, event: 'user_message', data: { content: message, timestamp: new Date().toISOString() } },
+          { excludeClientId: originClientId || undefined }
+        );
+
+        const emit = (eventName, payload) => {
+          directEmit(eventName, payload);
+          sync.broadcast(
+            'agent_event',
+            { sessionId, event: eventName, data: payload },
+            { excludeClientId: originClientId || undefined }
+          );
+        };
 
         try {
           await runAgentTurn({
@@ -460,6 +512,7 @@ function createAppServer(options = {}) {
             workspaceOverride: body.workspaceDir,
             emit
           });
+          sync.broadcast('sessions_changed', { action: 'updated', sessionId });
         } catch (err) {
           emit('error', { message: err.message });
         } finally {
@@ -482,7 +535,11 @@ function createAppServer(options = {}) {
       if (approvalMatch && method === 'POST') {
         const approvalId = decodeURIComponent(approvalMatch[1]);
         const body = await readJsonBody(req);
-        const ok = resolveApproval(approvalId, body.decision || 'deny');
+        const decision = body.decision || 'deny';
+        const ok = resolveApproval(approvalId, decision);
+        if (ok) {
+          sync.broadcast('approval_resolved', { approvalId, decision });
+        }
         sendJson(res, ok ? 200 : 404, { ok });
         return;
       }
