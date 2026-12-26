@@ -1,6 +1,6 @@
 {
   "name": "sovereign-agent",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Self-hosted, vendor-independent personal agentic AI with full local shell, file, and coding tools, hybrid Ollama + OpenAI-compatible backends, and a responsive web dashboard.",
   "main": "server.js",
   "type": "commonjs",

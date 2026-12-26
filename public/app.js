@@ -1455,6 +1455,15 @@
       }
     });
 
+    src.addEventListener('session_synced', (ev) => {
+      const data = JSON.parse(ev.data || '{}');
+      if (data.sessionId === state.currentSessionId && !state.running && data.session) {
+        state.currentSession = data.session;
+        renderSessionTimeline(data.session);
+      }
+      refreshSessions().catch(() => {});
+    });
+
     src.addEventListener('approval_resolved', (ev) => {
       const data = JSON.parse(ev.data || '{}');
       if (!data.approvalId) return;

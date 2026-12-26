@@ -1,6 +1,6 @@
 {
-  "versionCode": 2,
-  "versionName": "1.1.0",
-  "apkUrl": "https://raw.githubusercontent.com/chouaibe-k/sovereign-agent/main/releases/SovereignAgent-v1.1.0.apk",
-  "releaseNotes": "Added native Android APK with instant PC-to-Phone real-time sync bus, Wi-Fi auto-discovery, live streaming across devices, and built-in auto-updater."
+  "versionCode": 3,
+  "versionName": "1.2.0",
+  "apkUrl": "https://raw.githubusercontent.com/chouaibe-k/sovereign-agent/main/releases/SovereignAgent-v1.2.0.apk",
+  "releaseNotes": "100% Standalone Android Agent! Runs autonomously right on your phone with built-in shell/file/web/memory tools and any OpenAI-compatible API or local Ollama — no PC required, plus optional automatic two-way live sync whenever your PC is online."
 }

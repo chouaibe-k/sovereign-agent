@@ -382,7 +382,31 @@ async function runTests() {
       )
     );
 
-    console.log('ALL SOVEREIGN AGENT TESTS PASSED! (9/9 suites)');
+    // 10. Test standalone phone <-> PC two-way snapshot and session upsert
+    const snap = await fetch(`${baseUrl}/api/sync/snapshot`).then((r) => r.json());
+    assert.ok(snap.config && Array.isArray(snap.sessions) && snap.sessions.length >= 1);
+    assert.ok(snap.systemPrompt.includes('Synced rules across PC and Android!'));
+
+    const phoneCreatedId = 'phone-standalone-session-1';
+    const upsertRes = await fetch(`${baseUrl}/api/sessions/${phoneCreatedId}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Sync-Client-Id': 'android-standalone-1'
+      },
+      body: JSON.stringify({
+        id: phoneCreatedId,
+        title: 'Created Offline on Phone',
+        messages: [{ role: 'user', content: 'Standalone mobile task' }],
+        timeline: [{ id: 't1', type: 'user', content: 'Standalone mobile task' }]
+      })
+    });
+    assert.equal(upsertRes.status, 200);
+    const loadedBack = await fetch(`${baseUrl}/api/sessions/${phoneCreatedId}`).then((r) => r.json());
+    assert.equal(loadedBack.title, 'Created Offline on Phone');
+    assert.equal(loadedBack.messages.length, 1);
+
+    console.log('ALL SOVEREIGN AGENT TESTS PASSED! (10/10 suites)');
   } finally {
     await close(appServer);
     await close(mockLlm);

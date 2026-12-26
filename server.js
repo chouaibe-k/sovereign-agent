@@ -21,6 +21,8 @@ const {
   createSession,
   loadSession,
   listSessions,
+  loadAllSessionsFull,
+  upsertSession,
   updateSessionMeta,
   deleteSession
 } = require('./src/sessions');
@@ -324,6 +326,17 @@ function createAppServer(options = {}) {
         return;
       }
 
+      // Full snapshot for standalone phone <-> PC two-way state sync
+      if (pathname === '/api/sync/snapshot' && method === 'GET') {
+        sendJson(res, 200, {
+          config,
+          systemPrompt: loadSystemPrompt(),
+          memory: loadMemory(),
+          sessions: loadAllSessionsFull()
+        });
+        return;
+      }
+
       if (pathname === '/api/update-check' && method === 'GET') {
         const info = await checkForUpdates();
         sendJson(res, 200, info);
@@ -443,6 +456,23 @@ function createAppServer(options = {}) {
           const session = loadSession(sessionId);
           if (!session) return sendJson(res, 404, { error: 'Session not found' });
           sendJson(res, 200, session);
+          return;
+        }
+        if (method === 'PUT') {
+          const body = await readJsonBody(req, 8 * 1024 * 1024);
+          const originClientId = String(req.headers['x-sync-client-id'] || '').trim();
+          const upserted = upsertSession(sessionId, body);
+          sync.broadcast(
+            'session_synced',
+            { sessionId, session: upserted },
+            { excludeClientId: originClientId || undefined }
+          );
+          sync.broadcast(
+            'sessions_changed',
+            { action: 'updated', sessionId, session: upserted },
+            { excludeClientId: originClientId || undefined }
+          );
+          sendJson(res, 200, upserted);
           return;
         }
         if (method === 'PATCH') {

@@ -91,6 +91,42 @@ function updateSessionMeta(id, patch) {
   return saveSession(session);
 }
 
+function loadAllSessionsFull() {
+  ensureDataDirs();
+  const files = fs.readdirSync(SESSIONS_DIR).filter((f) => f.endsWith('.json'));
+  const items = [];
+  for (const file of files) {
+    try {
+      items.push(JSON.parse(fs.readFileSync(path.join(SESSIONS_DIR, file), 'utf8')));
+    } catch {
+      // Ignore corrupt files
+    }
+  }
+  items.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  return items;
+}
+
+function upsertSession(id, incoming) {
+  ensureDataDirs();
+  const existing = loadSession(id);
+  const now = new Date().toISOString();
+  const merged = {
+    ...(existing || {}),
+    ...(incoming || {}),
+    id,
+    title: String(incoming?.title || existing?.title || 'New Session').slice(0, 120),
+    messages: Array.isArray(incoming?.messages) ? incoming.messages : existing?.messages || [],
+    timeline: Array.isArray(incoming?.timeline) ? incoming.timeline : existing?.timeline || [],
+    createdAt: incoming?.createdAt || existing?.createdAt || now,
+    updatedAt: incoming?.updatedAt || now
+  };
+  const filePath = sessionFilePath(id);
+  const tmpPath = `${filePath}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(merged, null, 2), 'utf8');
+  fs.renameSync(tmpPath, filePath);
+  return merged;
+}
+
 function deleteSession(id) {
   ensureDataDirs();
   const filePath = sessionFilePath(id);
@@ -106,6 +142,8 @@ module.exports = {
   saveSession,
   loadSession,
   listSessions,
+  loadAllSessionsFull,
+  upsertSession,
   updateSessionMeta,
   deleteSession
 };
